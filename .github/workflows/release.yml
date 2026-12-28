@@ -97,7 +97,7 @@ jobs:
           cat "$FILE.sha256"
           tar -tzf "$FILE"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: rttar-${{ matrix.target }}
           path: |
