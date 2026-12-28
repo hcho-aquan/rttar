@@ -227,13 +227,21 @@ cargo build --release
 | `x86_64-unknown-linux-musl` | Linux x86_64（静态，通用） |
 | `aarch64-unknown-linux-musl` | Linux ARM64（静态，通用） |
 
+首次关联 GitHub 仓库并触发 v1.0.0 发布：
+
+```bash
+git remote add origin https://github.com/<OWNER>/rttar.git
+git push -u origin main
+git push origin v1.0.0      # push tag 后 release.yml 自动构建 4 个平台并创建 Release
+```
+
 发布新版本：
 
 ```bash
-# 1. 更新 Cargo.toml 的 version（与 tag 保持一致）
+# 1. 更新 Cargo.toml 的 version（与 tag 保持一致，CI 会校验两者一致）
 # 2. 提交并打 tag
-git add -A && git commit -m "release: v1.0.0"
-git tag -a v1.0.0 -m "v1.0.0"
+git add -A && git commit -m "release: v1.0.1"
+git tag -a v1.0.1 -m "v1.0.1"
 git push origin main --tags
 # 3. release.yml 自动构建 4 个平台产物并发布 Release
 ```
