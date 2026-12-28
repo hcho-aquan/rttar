@@ -70,7 +70,7 @@ jobs:
           if [ "${{ runner.os }}" = "Linux" ]; then
             # 仅对最终二进制传静态链接参数，避免 proc-macro / build-script 被 crt-static 影响
             cargo rustc --release --locked --bin rttar \
-              --target ${{ matrix.target }} -- -C link-arg=-static
+              --target ${{ matrix.target }} -- -C target-feature=+crt-static -C link-arg=-static
           else
             cargo build --release --locked --target ${{ matrix.target }}
           fi
