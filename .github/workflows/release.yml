@@ -1,0 +1,133 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # macOS Apple Silicon (arm64 runner)
+          - os: macos-14
+            target: aarch64-apple-darwin
+          # macOS Intel (x86_64 runner)
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+          # Linux x86_64, musl 完全静态
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+          # Linux ARM64, musl 完全静态 (官方 arm64 runner)
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify tag matches Cargo.toml version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          ver=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          tag="${GITHUB_REF_NAME#v}"
+          echo "Cargo.toml=$ver tag=$tag"
+          test "$ver" = "$tag" || { echo "::error::tag/version mismatch"; exit 1; }
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Install musl tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Quality gate before packaging
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test --all-targets
+
+      - name: Build release binary
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            # 仅对最终二进制传静态链接参数，避免 proc-macro / build-script 被 crt-static 影响
+            cargo rustc --release --locked --bin rttar \
+              --target ${{ matrix.target }} -- -C link-arg=-static
+          else
+            cargo build --release --locked --target ${{ matrix.target }}
+          fi
+          test -x "target/${{ matrix.target }}/release/rttar"
+
+      - name: Package
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          mkdir -p pkg
+          cp "target/$TARGET/release/rttar" pkg/rttar
+          cp README.md LICENSE-MIT LICENSE-APACHE pkg/
+          FILE="rttar-${TAG}-${TARGET}.tar.gz"
+          tar -czf "$FILE" -C pkg rttar README.md LICENSE-MIT LICENSE-APACHE
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum "$FILE" | sed 's|  .*/|  |' > "$FILE.sha256"
+          else
+            shasum -a 256 "$FILE" | sed 's|  .*/|  |' > "$FILE.sha256"
+          fi
+          echo "=== $FILE ==="
+          cat "$FILE.sha256"
+          tar -tzf "$FILE"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rttar-${{ matrix.target }}
+          path: |
+            rttar-*.tar.gz
+            rttar-*.tar.gz.sha256
+          if-no-files-found: error
+
+  publish:
+    name: publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Build combined checksum file
+        run: |
+          cat artifacts/*.sha256 > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Create release and upload assets
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: rttar ${{ inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          files: |
+            artifacts/*.tar.gz
+            SHA256SUMS
