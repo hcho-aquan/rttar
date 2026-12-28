@@ -229,8 +229,16 @@ cargo build --release
 
 首次关联 GitHub 仓库并触发 v1.0.0 发布：
 
+> **前提**：必须先在 GitHub 网页创建一个**空**仓库（不要勾选 README / .gitignore / license），
+> 否则 `git push` 会报 `repository ... not found`。有 `gh` CLI 时可一步创建：
+> `gh repo create <OWNER>/rttar --public --source=. --remote=origin --push`。
+
 ```bash
-git remote add origin https://github.com/<OWNER>/rttar.git
+# 推荐 SSH（本机 SSH key 已认证时无需 PAT）；HTTPS 亦可，需配置 PAT
+git remote add origin git@github.com:<OWNER>/rttar.git
+bash scripts/publish.sh     # 检查仓库可达 → push main → push tags
+
+# 等价的手动命令
 git push -u origin main
 git push origin v1.0.0      # push tag 后 release.yml 自动构建 4 个平台并创建 Release
 ```
